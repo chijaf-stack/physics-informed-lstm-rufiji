@@ -1,0 +1,476 @@
+\documentclass[a4paper,fleqn]{cas-sc}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{lineno,hyperref}
+\usepackage{tikz,pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{amsmath,amssymb}
+\usepackage{float}
+\usepackage{graphicx}
+\usepackage{resizegather}
+\usepackage{booktabs,array,xcolor,caption}
+\usepackage{algorithm,algpseudocode}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\modulolinenumbers[5]
+\captionsetup{font=small,labelfont=bf}
+
+\newcommand{\Qh}{\hat{Q}}
+\newcommand{\Lphys}{\mathcal{L}_{\mathrm{phys}}}
+\newcommand{\Ldata}{\mathcal{L}_{\mathrm{data}}}
+
+\begin{document}
+\let\WriteBookmarks\relax
+\def\floatpagepagefraction{1}
+\def\textpagefraction{.001}
+\makeatletter
+\def\ps@pprintTitle{\let\@oddhead\@empty\let\@evenhead\@empty
+  \def\@oddfoot{\hfill\thepage\hfill}\let\@evenfoot\@oddfoot}
+\makeatother
+\pagestyle{plain}
+\shorttitle{}
+\shortauthors{Chija et~al.}
+
+\title[mode = title]{A Hybrid PINN--LSTM Framework for Seasonal Streamflow Forecasting to Support Hydropower Reservoir Management in the Rufiji River Basin, Tanzania}
+
+\author[1]{Flydon Chija}[orcid=0009-0003-4761-9521]
+\cormark[1]
+\ead{chijaf@nm-aist.ac.tz}
+\credit{Conceptualization, Methodology, Analysis and Writing -- original draft}
+
+\author[2]{Philbert Mushumbusi}[orcid=0000-0002-2431-0850]
+\credit{Conceptualization, Resources, and Writing - review \& editing}
+
+\author[3]{Offoro Kimambo}[orcid=0000-0003-1194-7139]
+\credit{Data Acquisition, Resources, and Writing - review \& editing}
+
+\author[1,4]{Verdiana Masanja}[orcid=0000-0003-4844-9133]
+\credit{Conceptualization, Resources, and Writing - review \& editing}
+
+\address[1]{Nelson Mandela African Institution of Science and Technology (NM-AIST), Arusha, Tanzania}
+\address[2]{University of Dodoma (UDOM), Dodoma, Tanzania}
+\address[3]{Sokoine University of Agriculture (SUA), Morogoro, Tanzania}
+\address[4]{Kampala International University in Tanzania (KIUT), Dar es Salaam, Tanzania}
+
+\cortext[cor1]{Corresponding author}
+
+\begin{abstract}
+Hydropower underpins electricity supply in many developing economies, yet its output depends on reservoir inflows that are increasingly variable under a changing climate. In Tanzania, the Julius Nyerere Hydropower Plant (JNHPP, 2,115~MW planned capacity) at Stiegler's Gorge on the Rufiji River makes reliable seasonal inflow forecasts a prerequisite for generation planning, release scheduling and flood-risk control. Data-driven models such as Long Short-Term Memory (LSTM) networks forecast streamflow well on average, but they tend to truncate peak flows, the very events that matter most for spill and dam-safety decisions. This study develops a hybrid physics-informed neural network and LSTM (PINN--LSTM) framework as a forecasting component for hydropower reservoir management. A homogeneous one-dimensional advection--diffusion routing constraint, with initial and outlet conditions and trainable, bounded parameters, regularises an LSTM driven by CHIRPS precipitation, NASA POWER meteorological variables and reservoir releases, with streamflow observed by the Rufiji Basin Water Board at station 1K3B. On the independent 2022 test year the hybrid model reached a Nash--Sutcliffe Efficiency (NSE) of 0.942 and an $R^{2}$ of 0.958, against 0.825 and 0.838 for the baseline LSTM, and a mean NSE of 0.897 across eight walk-forward validation folds. It also outperformed the standalone PINN, ARIMA and Random Forest benchmarks and resolved the systematic under-prediction of peak flows. These gains indicate higher forecasting confidence for operational planning in a climate-exposed hydropower system. The study uses monthly data from a single gauge and does not simulate power generation or optimise releases, and the routing term acts as a soft regulariser rather than a full hydraulic model. The framework offers a transferable, physics-aware inflow forecasting module for decision-support systems in hydropower-dependent energy sectors.
+\end{abstract}
+
+\begin{keywords}
+Hydropower Reservoir Management\sep Reservoir Inflow Forecasting\sep Physics-Informed Deep Learning\sep PINN-LSTM\sep Renewable Energy Systems\sep Water-Energy Nexus\sep Climate Resilience\sep Decision Support Systems
+\end{keywords}
+
+%\end{frontmatter}
+
+\maketitle
+
+%\linenumbers
+
+\section{Introduction}
+Hydropower is a central renewable source of electricity and, because stored water can be released on demand, it supports the reliability of power systems that increasingly depend on variable renewables \cite{n1}. In Africa it is expected to carry a growing share of clean-energy expansion, which also raises the exposure of electricity systems to climate hazards if inflow variability is not anticipated in planning and operation \cite{n1}. Tanzania is a clear example. The Julius Nyerere Hydropower Plant (JNHPP) at Stiegler's Gorge on the Rufiji River has a planned capacity of 2,115~MW \cite{r14}, and its output, firm energy and flood-risk performance all depend on the inflow that reaches the reservoir.
+
+Climate variability makes that inflow harder to anticipate. The Rufiji River Basin (RRB) drains approximately 177,420~km$^{2}$ \cite{r13}, with a strongly seasonal regime in which the long rains between March and May supply most of the annual flow \cite{r15}. Studies of the basin report that dams, land-use change and climate change together alter the basin's response to rainfall \cite{r16}, and that climate variability affects the performance of water, energy and food infrastructure in southern East Africa \cite{n3}. For a reservoir operator, an under-predicted flood peak can mean late pre-release and avoidable spill, and an over-predicted dry season can mean unrealistic generation commitments. Reservoir operation under these conditions is therefore a forecasting problem before it is an optimisation problem.
+
+Seasonal streamflow forecasts matter for three connected tasks: reservoir management (release scheduling, storage targets and flood control), energy generation planning (committing capacity and fuel substitution in the wider system) and renewable energy reliability (firming hydropower against its own hydroclimatic variability). A global analysis of 735 headwater dams showed that the benefit of seasonal forecasts for hydropower depends on both forecast skill and reservoir characteristics \cite{n4}, and a coupled reservoir and power-system study showed that using forecast information in planning can reduce reservoir spill and allocate water to hydropower where it is most beneficial to the power system \cite{n5}. Forecast quality, and in particular the quality of peak and wet-season forecasts, is therefore an energy-system input and not only a hydrological metric.
+Artificial intelligence (AI) is increasingly used for this purpose. LSTM networks capture long-term temporal dependencies \cite{r7,p4} and often outperform conceptual models on statistical measures \cite{r8,r9,r10}; hybrid LSTM models have been applied to reservoir inflow forecasting for hydropower operation \cite{n6}. The weakness of purely data-driven models is that they carry no explicit physical structure \cite{p2} and can produce physically inconsistent predictions \cite{r12}, with systematic peak truncation being the most consequential for a reservoir. Physics-informed neural networks (PINNs) embed governing equations in the training loss \cite{p1,r18,r19} and are emerging as tools for energy-system and reservoir applications; process-guided deep learning has improved lake water-temperature prediction \cite{p3}, and a physics-encoded LSTM that enforces mass balance has, for example, been used to simulate reservoir operations \cite{n7}.
+
+\subsection*{Research gap}
+Three strands of work exist but are rarely joined: (i)~AI inflow forecasting for hydropower reservoirs, which is typically purely data-driven; (ii)~physics-informed learning, which is mostly applied to fluid transport, water temperature or reservoir release simulation rather than to seasonal inflow forecasting for a specific energy asset; and (iii)~reservoir decision support in sub-Saharan Africa, where large new hydropower assets such as the JNHPP are being commissioned under high hydroclimatic uncertainty but where physics-aware inflow forecasting has received little attention. We are not aware of an application that combines an advection--diffusion routing constraint with an LSTM for seasonal inflow forecasting at a major African hydropower site, evaluated with walk-forward validation against statistical and machine-learning benchmarks. Training LSTMs across many basins has been shown to improve predictions in ungauged basins \cite{p5}; the present study addresses the complementary case of a single, data-scarce station.
+
+\subsection*{Objectives and contributions}
+The objective is to develop and evaluate a hybrid PINN-LSTM framework that produces physically consistent seasonal streamflow forecasts at the JNHPP site, and to interpret its performance in terms of reservoir management and energy planning. The contributions are fourfold. The scientific contribution is a homogeneous one-dimensional advection--diffusion routing constraint, with initial and outlet conditions and sigmoid-bounded, trainable effective parameters, used as a regulariser for a data-driven forecaster, together with a clear statement of its limits (single gauge, monthly step). The methodological contribution is a hybrid architecture in which LSTM features and the PINN output are concatenated and passed through a linear layer, evaluated with eight-fold walk-forward validation, run selection on mean validation NSE and an untouched 2022 test year, against ARIMA, Random Forest, LSTM and PINN benchmarks. The energy management contribution is evidence that the physics constraint resolves the systematic under-prediction of peak inflows (NSE 0.942 against 0.825 for the LSTM), the failure mode most relevant to flood-season release decisions and generation planning. The practical reservoir operation contribution is a forecasting module and an interpretation framework that TANESCO, reservoir operators and basin regulators can embed in decision-support systems, with explicit guidance on what the current monthly, single-station evidence does and does not support.
+
+\section{Materials and Methods}
+\subsection{Study Area: The Rufiji River Basin}
+The RRB, located in Tanzania, covers approximately 177,420~km$^{2}$, accounting for nearly 20\% of the country's landmass \cite{r13}. This basin area is the figure reported in the literature. The study reach ends at Stiegler's Gorge, the site of the Julius Nyerere Hydropower Plant, so the inflow series forecast here is the quantity on which reservoir operation at the plant depends. The basin exhibits pronounced hydro-climatic variability, which plays a central role in shaping its streamflow regime and water availability. Seasonal discharge is primarily driven by the ``long rains'' (March--May) and ``short rains'' (October--December), with substantial baseflow contributions from the Kilombero and Great Ruaha sub-basins \cite{r21}. Owing to its hydrological significance and runoff potential, the basin hosts major hydraulic infrastructure, including the Julius Nyerere Hydropower Plant (JNHPP) at Stiegler's Gorge \cite{r22}.
+
+Streamflow observations come from a single RBWB gauging station, the Rufiji River at Stiegler's Gorge (station 1K3B; $7.8067^{\circ}$\,S, $37.8957^{\circ}$\,E). The catchment draining to this station, delineated from the DEM in ArcGIS (GIS), covers 158,388~km$^{2}$. This is smaller than the 177,420~km$^{2}$ of the whole basin quoted above, because the station lies upstream of the basin outlet; the two values refer to different areas and are not interchangeable.
+
+\subsection{Data Acquisition and Pre-processing}
+\subsubsection{Data Sources and Inventory}
+The model uses a multi-source dataset spanning 2018--2022, as summarized in Table~\ref{tab:data}. Meteorological drivers include precipitation from the Climate Hazards Group InfraRed Precipitation with Station data (CHIRPS), while temperature, evapotranspiration (ET) and solar radiation were obtained from the NASA POWER database. Observed streamflow (the target variable $y$) and reservoir release were acquired from the Rufiji Basin Water Board (RBWB). In addition, a Digital Elevation Model (DEM) was used in ArcGIS to measure the main-channel length of the study reach (11~km; valley length 7~km). All geospatial datasets were processed in ArcGIS.
+
+\begin{table}[h]\centering\small
+\caption{Summary of multi-source data used for model development.}\label{tab:data}
+\begin{tabular}{@{}p{4.6cm}p{2.6cm}p{2.4cm}p{1.7cm}p{3cm}@{}}\toprule
+Variable & Source & Resolution & Period & Role in model\\\midrule
+Precipitation & CHIRPS v2.0 & $0.05^{\circ}$ & 2018--2022 & LSTM input\\
+Potential ET, temperature, solar radiation & NASA POWER & $0.5^{\circ}$ & 2018--2022 & LSTM input\\
+Reservoir release & RBWB & Station 1K3B & 2018--2022 & LSTM input\\
+Streamflow ($Q$) & RBWB & Station 1K3B & 2018--2022 & Target; outlet condition\\
+DEM & SRTM & 30\,m & Static & Reach length $L$\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsubsection{Normalization and Windowing}
+To ensure convergence in the gradient-based optimization, all dynamic features were normalized to $[0,1]$ using Min--Max scaling:
+\begin{equation}x'=\frac{x-x_{\min}}{x_{\max}-x_{\min}}.\end{equation}
+Temporal dependencies were captured by transforming the data into sequences of length 4 months. For a given time step $t$, the input tensor $\mathbf X_t$ is
+\begin{equation}\mathbf X_t=\{\mathbf x_{t-3},\mathbf x_{t-2},\mathbf x_{t-1},\mathbf x_t\}.\end{equation}
+
+\subsubsection{Temporal Dependency Analysis}
+The cross-correlation between precipitation and streamflow was quantified using the normalized cross-correlation coefficient $\rho_{PQ}(k)$ at lag $k$:
+\begin{equation}\rho_{PQ}(k)=\frac{\sum_{t=1}^{n-k}(P_t-\bar P)(Q_{t+k}-\bar Q)}{\sqrt{\sum_{t=1}^{n}(P_t-\bar P)^2\sum_{t=1}^{n}(Q_t-\bar Q)^2}}.\end{equation}
+The analysis revealed a peak correlation at $k=1$ (one-month lag) and a seasonal decay period of 3 months. Consequently, a total window of 4 months was selected to capture both the immediate precipitation response and the antecedent soil moisture conditions.
+
+\subsection{Model Architectures}
+\subsubsection{The Baseline LSTM}
+The LSTM network was selected for its ability to mitigate the vanishing gradient problem in time series \cite{r7}. The state transition is governed by three gates (input $i_t$, forget $f_t$ and output $o_t$):
+\begin{equation}\left\{\begin{aligned}
+f_t&=\sigma(W_f\cdot[h_{t-1},x_t]+b_f)\\
+i_t&=\sigma(W_i\cdot[h_{t-1},x_t]+b_i)\\
+\tilde C_t&=\tanh(W_C\cdot[h_{t-1},x_t]+b_C)\\
+C_t&=f_t* C_{t-1}+i_t*\tilde C_t\\
+h_t&=o_t*\tanh(C_t).
+\end{aligned}\right.\end{equation}
+
+\subsubsection{Physics-Informed Regularization (PINN)}
+The physical constraint is a homogeneous one-dimensional advection--diffusion equation, used as a reduced-order routing model and as a simplified proxy for the Saint-Venant equations \cite{r25}. For streamflow $Q(t,x)$ along the reach $x\in[0,L]$, the residual is
+\begin{equation}\label{eq:res}
+R_{\mathrm{phys}}=\frac{\partial Q}{\partial t}+U\frac{\partial Q}{\partial x}-D\frac{\partial^{2}Q}{\partial x^{2}},
+\end{equation}
+where $U$ is the effective advection parameter (flood-wave celerity, m\,s$^{-1}$) and $D$ the effective diffusion coefficient (m$^{2}$\,s$^{-1}$). The constraint is a routing regulariser; rainfall, evapotranspiration and reservoir releases enter the model through the LSTM inputs.
+
+The reach length is $L=11\,000$\,m, measured in ArcGIS from the DEM, and $x=L$ is the gauging station. Because only this station is available, the formulation imposes an initial condition and an outlet condition,
+\begin{equation}\label{eq:bc}
+Q(0,x)=Q_{0}(x),\qquad Q(t,L)=Q_{\mathrm{obs}}(t),
+\end{equation}
+with no upstream condition. $Q_{0}$ is the first monthly observation, and both conditions are applied only over the 48 training months (January 2018 to December 2021). No observation from the 2022 test period enters either condition.
+
+$U$ and $D$ start at 1.0\,m\,s$^{-1}$ and 1\,000\,m$^{2}$\,s$^{-1}$ and are trainable scalars optimised with Adam. To keep them within $U\in[0.3,5.0]$\,m\,s$^{-1}$ and $D\in[100,10\,000]$\,m$^{2}$\,s$^{-1}$, they are obtained from unconstrained variables $\phi_U,\phi_D$:
+\begin{equation}\label{eq:sig}
+U=U_{\min}+(U_{\max}-U_{\min})\,\sigma(\phi_U),\qquad D=D_{\min}+(D_{\max}-D_{\min})\,\sigma(\phi_D),
+\end{equation}
+with $\sigma(z)=1/(1+e^{-z})$. NSE was not optimised directly. It selected the best run among independently trained Adam runs, using the mean NSE across the walk-forward validation folds (Section~\ref{sec:wf}) from January 2018 to December 2021. The selected model was then evaluated on the independent test year, 2022.
+
+With $\tilde t=t/T$, $\tilde x=x/L$ and $T=2\,630\,016$\,s (one month), the scaled residual depends only on $a=UT/L$ and $b=DT/L^{2}$. For the initial values, $a\approx239$ and $b\approx21.7$: advection across the reach is effectively instantaneous at monthly resolution and diffusion is strong over one step. The scaling of $Q$ cancels because the equation is linear and homogeneous.
+
+\subsubsection{Automatic Differentiation for Physics Loss}
+Automatic differentiation (AD) is used to calculate the derivatives of the predicted streamflow, $\partial\Qh/\partial t$, $\partial\Qh/\partial x$ and $\partial^{2}\Qh/\partial x^{2}$, at any point of the continuous domain defined by the network \cite{r26}. Unlike finite differences, AD applies the chain rule through the network graph and returns exact derivatives \cite{r27}, so that the residual \eqref{eq:res} can be evaluated at every training iteration \cite{r19}:
+\begin{equation}\frac{\partial\Qh}{\partial t},\ \frac{\partial\Qh}{\partial x},\ \frac{\partial^{2}\Qh}{\partial x^{2}}\;\approx\;\mathrm{Autograd}\bigl(\Qh,(t,x)\bigr).\end{equation}
+
+\subsection{The Hybrid PINN-LSTM Framework}
+The hybrid model integrates the LSTM prediction with the physical residual in a joint loss function. The LSTM learns the temporal patterns of the hydro-meteorological and operational inputs, while the physics term penalises predictions that depart from the advection--diffusion routing constraint. The LSTM features $h_t$ and the PINN output $\Qh_{\mathrm{phys}}$ are concatenated and passed through a single linear layer, $\Qh(t)=W_f[h_t;\Qh_{\mathrm{phys}}]+b_f$. The total loss is
+\begin{equation}\label{eq:loss}
+\mathcal L_{\mathrm{total}}=\mathcal L_{\mathrm{data}}+\lambda_{\mathrm{phys}}\mathcal L_{\mathrm{phys}}+\lambda_{IC}\mathcal L_{IC}+\lambda_{BC}\mathcal L_{BC},
+\end{equation}
+with $\lambda_{\mathrm{phys}}=\lambda_{IC}=\lambda_{BC}=0.01$, held constant during training. The PINN is a feed-forward network with three hidden layers of 50 neurons and Tanh activations, and the physics residual is evaluated at 60 collocation points (one per month). Figure~\ref{fig:arch} shows the architecture and Table~\ref{tab:hyp} the hyperparameters. The output $\hat Q(t)$ is the monthly inflow forecast that a reservoir operator would use as input to release scheduling and generation planning.
+\begin{figure}[h]\centering
+\includegraphics[width=\linewidth]{Figure3.pdf}
+\caption{Hybrid PINN--LSTM framework. The LSTM learns temporal features from five inputs over a four-month sequence. The PINN enforces the homogeneous advection--diffusion equation and the initial and outlet conditions through automatic differentiation. Their outputs are concatenated and passed through a linear layer, and the total loss is minimised with Adam.}\label{fig:arch}
+\end{figure}
+
+\begin{figure}[h]\centering
+\begin{tikzpicture}[
+  box/.style={rectangle,rounded corners=3pt,draw=#1!70!black,fill=#1!12,thick,minimum width=7.2cm,minimum height=0.78cm,align=center,font=\small},
+  arr/.style={-{Stealth[length=2.2mm]},thick,draw=black!60}]
+\node[box=blue] (a) {Hydro-meteorological data (rainfall, ET, temperature)};
+\node[box=violet,below=0.5cm of a] (b) {Hybrid PINN--LSTM forecasting model};
+\node[box=teal,below=0.5cm of b] (c) {Seasonal streamflow forecast};
+\node[box=orange,below=0.5cm of c] (d) {Release scheduling};
+\node[box=orange,below=0.5cm of d] (e) {Storage management};
+\node[box=orange,below=0.5cm of e] (f) {Reservoir operation decisions};
+\node[box=olive,below=0.5cm of f] (g) {Hydropower generation planning};
+\node[box=green,below=0.5cm of g] (h) {Energy security and climate resilience};
+\foreach \u/\v in {a/b,b/c,c/d,d/e,e/f,f/g,g/h} \draw[arr] (\u) -- (\v);
+\end{tikzpicture}
+\caption{Conceptual role of the proposed hybrid PINN--LSTM framework within a hydropower decision-support chain. Seasonal streamflow forecasts provide information that can support reservoir operation, release scheduling, storage management and hydropower generation planning under hydroclimatic uncertainty.}\label{fig:chain}
+\end{figure}
+
+\begin{table}[h]\centering\small
+\caption{Hyperparameter configuration for the hybrid PINN-LSTM.}\label{tab:hyp}
+\begin{tabular}{@{}p{6.6cm}p{8cm}@{}}\toprule
+Hyperparameter & Value/Method\\\midrule
+LSTM hidden units & 50\\
+Dense layer activation & Linear (regression)\\
+Optimizer & Adam\\
+Learning rate & 0.001\\
+Batch size & 16\\
+Epochs & 150\\
+Physics weights ($\lambda_{\mathrm{phys}},\lambda_{IC},\lambda_{BC}$) & 0.01 (constant)\\
+Loss function & Custom hybrid (data MSE + physics residual + initial and outlet condition terms)\\
+$U$: initial value, range & 1.0; [0.3, 5.0] m\,s$^{-1}$ (sigmoid-bounded)\\
+$D$: initial value, range & 1\,000; [100, 10\,000] m$^{2}$\,s$^{-1}$ (sigmoid-bounded)\\
+Reach length $L$ & 11\,000\,m\\
+Collocation points & 60 (monthly)\\
+PINN network & 3 hidden layers, 50 neurons, Tanh\\
+Fusion layer $f$ & Concatenation and one linear layer\\
+Framework & PyTorch 2.1\\
+Sequence length & 4 months\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation Metrics}
+Model performance is evaluated using the Nash--Sutcliffe Efficiency (NSE), the Root Mean Square Error (RMSE) and the coefficient of determination ($R^{2}$) \cite{r30}:
+\begin{align}
+\mathrm{NSE}&=1-\frac{\sum_{t=1}^{n}(Q_{obs,t}-Q_{sim,t})^{2}}{\sum_{t=1}^{n}(Q_{obs,t}-\bar Q_{obs})^{2}},\\
+\mathrm{RMSE}&=\sqrt{\frac{\sum_{t=1}^{n}(Q_{obs,t}-Q_{sim,t})^{2}}{n}},\\
+R^{2}&=\left[\frac{\sum_{t=1}^{n}(Q_{obs,t}-\bar Q_{obs})(Q_{sim,t}-\bar Q_{sim})}{\sqrt{\sum_{t=1}^{n}(Q_{obs,t}-\bar Q_{obs})^{2}}\sqrt{\sum_{t=1}^{n}(Q_{sim,t}-\bar Q_{sim})^{2}}}\right]^{2},
+\end{align}
+where $Q_{obs,t}$ and $Q_{sim,t}$ are the observed and simulated streamflow at time $t$, $\bar Q_{obs}$ and $\bar Q_{sim}$ their means, and $n$ the number of observations.
+
+\subsection{Implementation Algorithm}
+\begin{algorithm}[h]
+\caption{Hybrid PINN--LSTM training procedure}
+\begin{algorithmic}[1]
+\Require sequences $\mathbf X$, observed flow $\mathbf y$ (training months), collocation points $(t_j,x_j)$, reach length $L$
+\Ensure trained model $M_\theta$ with parameters $U,D$
+\State Initialise $\theta,\phi_U,\phi_D$ (so that $U=1.0$, $D=1\,000$)
+\For{epoch $=1$ to 150}
+  \State $U,D\leftarrow$ sigmoid-bounded values from $\phi_U,\phi_D$
+  \State $\Qh\leftarrow$ ForwardPass$(\mathbf X,\theta)$; \ $\Ldata\leftarrow$ MSE$(\Qh,\mathbf y)$
+  \State $R_{\mathrm{phys}}\leftarrow\Qh_t+U\Qh_x-D\Qh_{xx}$ by AD; \ $\Lphys\leftarrow\mathrm{mean}(R_{\mathrm{phys}}^{2})$
+  \State $\mathcal L_{IC},\mathcal L_{BC}\leftarrow$ squared errors at the initial and outlet conditions
+  \State $\mathcal L_{\mathrm{total}}\leftarrow\Ldata+\lambda_{\mathrm{phys}}\Lphys+\lambda_{IC}\mathcal L_{IC}+\lambda_{BC}\mathcal L_{BC}$
+  \State update $\theta,\phi_U,\phi_D$ with Adam
+\EndFor
+\State Repeat for independent runs; select the run with the highest mean walk-forward validation NSE (2018--2021); evaluate once on 2022
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Walk-forward Validation and Benchmark Models}\label{sec:wf}
+\emph{Walk-forward validation.} A single chronological split gives one estimate of skill from 12 test months, so model selection used walk-forward time-series cross-validation with an expanding window over the 48 months of 2018--2021, indexed $t=1,\dots,48$. The initial training window is $T_0=24$ months and the test horizon is $h=3$ months. At fold $k$ the training and test sets are
+\begin{equation}\label{eq:wf}
+\mathcal D^{(k)}_{\mathrm{train}}=\{t=1,\dots,T_0+3(k-1)\},\qquad
+\mathcal D^{(k)}_{\mathrm{test}}=\{t=T_0+3k-2,\dots,T_0+3k\},
+\end{equation}
+which gives $K=(48-T_0)/h=8$ folds and 24 out-of-sample months (January 2020 to December 2021). The training window only grows, and a test month is never used for fitting in its own fold. In every fold the hybrid model and the standalone LSTM are retrained from random initialisation with fixed hyperparameters (Table~\ref{tab:hyp}), so no information passes between folds. Performance is summarised as the mean and standard deviation of NSE, RMSE and $R^{2}$ over the eight folds. The mean fold NSE was the criterion used to choose among independently trained runs. The selected configuration was refitted on all 48 months and evaluated once on the 2022 test year, which took no part in training or selection (Figure~\ref{fig:wf}).
+
+\emph{Benchmark models.} Four reference models were evaluated on the same 2022 test year as the hybrid model, using the same chronological split of 48 training and 12 test months: the standalone LSTM; the standalone PINN (advection--diffusion constraint without the LSTM); an ARIMA(1,1,1) model, with order chosen by the Akaike Information Criterion and stationarity checked with the Augmented Dickey--Fuller test (ADF statistic $-3.82$, $p<0.05$); and a Random Forest regressor (100 trees, maximum depth 5) using the same four-month look-back window as the LSTM.
+\begin{figure}[h]\centering
+\includegraphics[width=\linewidth]{Figure_WF.pdf}
+\caption{Walk-forward validation and benchmark protocol. Each fold trains on an expanding window starting in January 2018 (dark blue) and tests on the next three months (amber), giving eight folds and 24 validation months. The selected configuration is refitted on 2018--2021 and all models are scored once on the 2022 hold-out (teal).}\label{fig:wf}
+\end{figure}
+
+\section{Results}
+\subsection{Data Preprocessing and Exploratory Analysis}
+The observed time series contains 60 monthly records spanning five years (2018--2022). Two records were missing in the observed streamflow ($\mathbf Q$) series. These were imputed by linear interpolation, a standard hydrological method for maintaining temporal continuity and seasonal characteristics, after which the dataset was 100\% complete for all variables. Descriptive statistics were computed in Python using pandas; Table~\ref{tab:desc} reports measures of central tendency and dispersion. The large variation in observed streamflow (standard deviation 451.0~m$^{3}$/s against a mean of 824.4~m$^{3}$/s) confirms the need for robust machine learning models that capture both wet and dry seasons, and the wide range of values justifies the data scaling step.
+
+Figure~\ref{fig:ts} illustrates the temporal relationship between streamflow and the primary dynamic drivers, rainfall and reservoir release. Seasonal patterns remain consistent, but peak magnitudes increase progressively over 2018--2022. The intensified streamflow peaks in 2021 and 2022 are strongly correlated with higher-amplitude rainfall events, indicating an intensification of the hydrological cycle within the basin.
+
+\begin{table}[h]\centering\small
+\caption{Descriptive statistics of the input and target time-series data.}\label{tab:desc}
+\begin{tabular}{@{}lllrrrr@{}}\toprule
+Variable & Unit & Count & Mean & Std. Dev. & Min & Max\\\midrule
+Observed streamflow ($\mathbf Q$) & m$^{3}$/s & 60 & 824.4 & 451.0 & 290.5 & 1730.4\\
+Reservoir release & m$^{3}$/s & 60 & 338.7 & 87.1 & 200.0 & 475.0\\
+Rainfall ($\mathbf P$) & mm/month & 60 & 135.1 & 113.1 & 8.2 & 385.6\\
+Max temperature ($\mathbf T_{max}$) & $^\circ$C & 60 & 30.0 & 0.9 & 28.3 & 31.6\\
+Evapotranspiration & mm & 60 & 141.7 & 10.4 & 123.5 & 159.6\\
+Solar radiation & MJ/m$^{2}$/day & 60 & 17.5 & 1.2 & 15.3 & 19.8\\\bottomrule
+\end{tabular}
+\end{table}
+
+The implications of these trends are significant for basin management. From a hydropower perspective, increasing peak flows offer higher potential energy for the JNHPP, but they also raise flood risk and the need for high-frequency operational adjustments. Reservoir release is inversely correlated with streamflow ($\rho<0$), showing that releases are maximised during dry periods to sustain downstream environmental flows. This operational complexity, where human intervention alters natural flow, must be captured by the LSTM's memory cells to ensure predictive accuracy during transitional seasons.
+
+\begin{figure}[h]\centering
+\includegraphics[width=.92\linewidth]{fig2.png}
+\caption{Time series of observed streamflow, rainfall (CHIRPS) and reservoir release (2018--2022). Peak magnitudes increase over the study period, which motivates physics-informed regularisation to handle higher-magnitude flow variability.}\label{fig:ts}
+\end{figure}
+
+To determine the look-back window for the LSTM, a cross-correlation analysis was performed between the current month's streamflow ($\mathbf Q_t$) and lagged values of rainfall ($\mathbf P_{t-n}$) and reservoir release; Table~\ref{tab:cc} gives coefficients for lags up to 4 months. The highest positive rainfall correlation ($r=0.794$) occurs at a 1-month lag, confirming that basin runoff takes approximately one month to reach the gauging station. The strongest negative reservoir correlation ($r=-0.887$) also occurs at a 1-month lag, reinforcing the finding that dam operations mainly counteract short-term natural flow variability. The streamflow autocorrelation is strong at 1 month ($r=0.783$) but drops sharply by 3 months ($r=-0.003$). This suggests that while recent streamflow is highly informative, the long-term memory of the hydrological process (e.g., baseflow and deep storage) is complex. The analysis justifies a minimum 3-month and potentially up to 6-month look-back window to capture antecedent conditions.
+
+\begin{table}[h]\centering\small
+\caption{Cross-correlation and auto-correlation of streamflow against key drivers.}\label{tab:cc}
+\begin{tabular}{@{}p{2.6cm}>{\centering\arraybackslash}p{3.8cm}>{\centering\arraybackslash}p{4.2cm}>{\centering\arraybackslash}p{3.6cm}@{}}\toprule
+Lag ($n$ months) & Rainfall Corr($\mathbf Q_t,\mathbf P_{t-n}$) & Reservoir Corr($\mathbf Q_t$, Rel.$_{t-n}$) & Streamflow Corr($\mathbf Q_t,\mathbf Q_{t-n}$)\\\midrule
+0 (current month) & 0.718 & $-0.653$ & N/A\\
+1 & 0.794 & $-0.887$ & 0.783\\
+2 & 0.429 & $-0.628$ & 0.417\\
+3 & 0.010 & $-0.257$ & $-0.003$\\
+4 & $-0.390$ & 0.158 & $-0.418$\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{LSTM Results and Discussion}
+A standalone LSTM serves as the data-driven baseline, allowing a rigorous comparison between a purely stochastic time-series approach and the proposed physics-informed hybrid framework. The model comprises an input layer, a hidden LSTM layer with 50 units, and a fully connected output layer that applies a linear transformation to the LSTM's last hidden state to give the predicted streamflow ($\hat Q_t$).
+
+Based on the cross-correlation analysis in Table~\ref{tab:cc}, a look-back window of 4 months was selected. This length captures the antecedent soil moisture conditions and the 1-month lag between peak precipitation and streamflow. All input features were normalized to $[0,1]$ by min--max scaling to prevent gradient vanishing. The model was optimized with Adam over 150 epochs, minimizing the MSE loss. The models were trained on the first 80\% of the dataset (2018--2021) and evaluated on the remaining 20\% (2022). During training the model achieved an NSE of 0.912 (Figure~\ref{fig:lstm}), indicating a strong fit for the dominant seasonal pattern.
+
+\begin{figure}[h]\centering
+\includegraphics[width=.92\linewidth]{fig3.png}
+\caption{Observed vs.\ predicted streamflow for the baseline LSTM model. The vertical dashed line separates the training (2018--2021) and testing (2022) periods.}\label{fig:lstm}
+\end{figure}
+
+However, the testing phase (2022) reveals a limitation in reproducing extreme events: a systematic peak truncation. The model captures the timing of the rising limb but under-predicts the maximum streamflow during the peak wet season (March--May). This suggests that without physical constraints the LSTM struggles to extrapolate high-magnitude runoff events that occur when the basin approaches saturation. The scatter plots in Figure~\ref{fig:scatter}(a) quantify this: the $R^{2}$ of 0.838 in the testing set is statistically significant, but the heteroscedasticity of residuals is evident, with prediction errors increasing with flow magnitude.
+
+\begin{figure}[h]\centering
+\includegraphics[width=.9\linewidth]{fig4a.png}\\[2pt]
+{\small (a) Predicted vs.\ observed streamflow for the training and testing phases.}\\[6pt]
+\includegraphics[width=.72\linewidth]{fig4b.png}\\[2pt]
+{\small (b) Distribution of residuals (observed minus simulated).}
+\caption{Baseline LSTM performance diagnostics. Part (a) shows the deviation from the 1:1 line at high-flow magnitudes ($>1200$~m$^{3}$/s), indicating systematic under-prediction of peaks. Part (b) shows the residual distributions of the training and testing sets.}\label{fig:scatter}
+\end{figure}
+
+Although the LSTM achieves relatively high $R^{2}$ values, the hydrograph in Figure~\ref{fig:lstm} and the residual distribution in Figure~\ref{fig:scatter}(b) show empirical shortcomings that constrain its operational use. During testing the LSTM consistently underestimates high-magnitude flows, as shown by the red dashed line in Figure~\ref{fig:lstm}. In the 2022 wet season the model fails to reproduce the observed peak of approximately 1700~m$^{3}$/s (Table~\ref{tab:lstm}). In the absence of physical constraints, the optimization prioritizes overall mean flow accuracy at the expense of extreme events, which are critical for flood risk assessment and reservoir operation.
+
+\begin{table}[h]\centering\small
+\caption{Performance metrics of the standalone LSTM baseline model.}\label{tab:lstm}
+\begin{tabular}{@{}lrrr@{}}\toprule
+Model phase & NSE & RMSE (m$^{3}$/s) & $R^{2}$\\\midrule
+Training (2018--2021) & 0.912 & 134.5 & 0.919\\
+Testing (2022) & 0.825 & 189.2 & 0.838\\\bottomrule
+\end{tabular}
+\end{table}
+
+By treating streamflow primarily as a numerical time series, the LSTM does not account explicitly for how the flow signal is transported and dispersed along the channel. The result is a memory-driven forecast that remains constrained within the statistical characteristics of the training data and has limited extrapolation capability under extreme hydrological conditions. These limitations motivate a PINN framework: by incorporating the advection--diffusion equation into the learning process, the proposed approach seeks to penalize systematic biases and encourage physically consistent behavior in the Rufiji river basin.
+
+\subsection{Standalone Physics-Informed Neural Network (PINN) Performance}
+To evaluate the contribution of physical constraints in isolation, a standalone PINN was implemented. Unlike the LSTM, this model uses a standard Multi-Layer Perceptron (MLP) architecture constrained by the advection--diffusion equation. The physical constraint was enforced by evaluating the advection--diffusion residual at 60 collocation points (monthly intervals). $U$ and $D$ were trainable, sigmoid-bounded parameters, and automatic differentiation provided the temporal and spatial derivatives of the residual. Table~\ref{tab:pinn} summarizes its performance. While the model keeps its physics residual small, its overall predictive accuracy was lower than the baseline LSTM.
+
+\begin{table}[h]\centering\small
+\caption{Performance metrics of the standalone PINN (physics-only).}\label{tab:pinn}
+\begin{tabular}{@{}lrrr@{}}\toprule
+Model phase & NSE & RMSE (m$^{3}$/s) & $R^{2}$\\\midrule
+Training (2018--2021) & 0.765 & 210.4 & 0.782\\
+Testing (2022) & 0.690 & 255.8 & 0.715\\\bottomrule
+\end{tabular}
+\end{table}
+
+The PINN component is a feed-forward network with 3 hidden layers of 50 neurons and Tanh activations, optimized with Adam at a learning rate of 0.001 for 150 epochs. The physical residual is evaluated at specific collocation points (vertical blue lines in Figure~\ref{fig:pinnlag}), where the partial derivatives are calculated by automatic differentiation.
+
+As Figure~\ref{fig:pinnlag} illustrates, a standalone PINN fails to capture the basin's characteristic one-month temporal lag. Because the routing constraint acts on a monthly step, over which advection across the 11~km reach is effectively instantaneous ($a\approx239$), the standalone PINN has no mechanism for the one-month lag between rainfall and streamflow, and it peaks with the rainfall event. The LSTM supplies that memory but, as shown in Figure~\ref{fig:lstm}, fails on peak magnitude. The hybrid PINN-LSTM reconciles the two: the LSTM provides the ``memory'' to shift the hydrograph correctly, while the PINN provides the physical constraint that helps the peak reach observed levels (Figure~\ref{fig:compare}).
+
+\begin{figure}[h]\centering
+\includegraphics[width=.92\linewidth]{fig5.png}
+\caption{Analysis of standalone PINN failure. Vertical blue lines indicate collocation points where physical constraints are applied. Note the lag gap between the instantaneous physics-based peak and the observed delayed streamflow response.}\label{fig:pinnlag}
+\end{figure}
+
+Figure~\ref{fig:resid} compares adherence to the advection--diffusion constraint. While the LSTM errors are statistically smaller, they depart from the routing constraint more erratically. The PINN's physics residual remains small, indicating that the physical term keeps the PINN consistent with the advection--diffusion routing behaviour, although this alone does not make it the more accurate forecaster.
+
+\begin{figure}[h]\centering
+\includegraphics[width=.8\linewidth]{fig6.png}
+\caption{Temporal distribution of physics residuals. The PINN (green) maintains consistency with the routing constraint despite lower overall accuracy than the LSTM (red).}\label{fig:resid}
+\end{figure}
+
+The residual analysis in Figure~\ref{fig:resid} shows that, although the LSTM has the higher NSE, its physics residual fluctuates significantly, indicating frequent departures from the routing constraint. The PINN maintains a residual close to zero. Furthermore, the lower NSE (0.690) compared with the LSTM (0.825) confirms that physics alone is insufficient for seasonal forecasting in complex tropical basins. This identifies the need for the hybrid PINN-LSTM, which combines the temporal memory of the LSTM with the routing constraint of the PINN.
+
+\subsection{Hybrid PINN-LSTM: Synthesis of Data and Physics}
+The final stage of the study was the hybrid PINN-LSTM, which combines the LSTM's temporal memory with the PINN's physical constraint. It reconciled the trade-off between statistical accuracy and physical realism. As the hydrograph in Figure~\ref{fig:compare} shows, the advection--diffusion constraint prevented the model from truncating the 2022 peak flows, a failure observed in the baseline LSTM.
+
+The hybrid model performed best on all hydrological indices (Table~\ref{tab:all}). It achieved a testing NSE of 0.942, a substantial improvement over both the standalone LSTM (0.825) and the PINN (0.690). This suggests that the advection--diffusion routing constraint acts as a regulariser, particularly during extreme meteorological events where historical patterns are less reliable. It also outperformed the two statistical and machine-learning benchmarks: the linear ARIMA(1,1,1) under-predicted peak flows, and Random Forest, which captured nonlinear rainfall--runoff relationships better than ARIMA, plateaued at about 1,400~m$^{3}$/s because of the averaging behaviour of ensemble tree methods.
+
+\begin{table}[h]\centering\small
+\caption{Comparative performance metrics across all models (testing phase, 2022).}\label{tab:all}
+\begin{tabular}{@{}lrrr@{}}\toprule
+Model type & NSE & RMSE (m$^{3}$/s) & $R^{2}$\\\midrule
+ARIMA(1,1,1) & 0.541 & 341.7 & 0.558\\
+Random Forest & 0.781 & 223.6 & 0.802\\
+Standalone LSTM & 0.825 & 189.2 & 0.838\\
+Standalone PINN & 0.690 & 255.8 & 0.715\\
+Hybrid PINN-LSTM & 0.942 & 98.5 & 0.958\\\bottomrule
+\end{tabular}
+\end{table}
+
+Walk-forward validation (Section~\ref{sec:wf}) gave a hybrid mean NSE of $0.897\pm0.025$ over the eight folds (RMSE $147.6\pm15.9$~m$^{3}$/s, $R^{2}=0.912\pm0.023$), and the hybrid model outperformed the standalone LSTM in every fold. The small standard deviation shows that the advantage does not rest on a single favourable fold.
+
+A clear performance gap exists between the baseline data-driven model and the physics-informed framework. In Figure~\ref{fig:compare} the baseline LSTM shows a pronounced peak truncation during the 2022 high-flow season: the observed peak exceeded 1700~m$^{3}$/s, while the LSTM (red dashed) plateaued at about 1500~m$^{3}$/s. Conversely, the hybrid PINN-LSTM (green) captures the hydrograph peak. By incorporating the advection--diffusion regularisation, the model is penalised whenever its predictions depart from the routing constraint along the reach, which counters the truncation bias seen in purely data-driven models. Moreover, the physics-informed loss provides a ``guiding rail'' for the deep learning model; this is relevant for the Rufiji basin, where climate-driven variability is increasing and purely historical data may no longer be a sufficient predictor of extreme events.
+
+\begin{figure}[h]\centering
+\includegraphics[width=.92\linewidth]{fig7.png}
+\caption{Performance comparison between modeling frameworks for the 2022 testing period. The baseline LSTM (red dashed) captures temporal trends but truncates the peak. The standalone PINN (orange dotted) aligns with peak magnitude but not with the basin's temporal lag. The hybrid PINN-LSTM (green) combines temporal memory and the physical constraint.}\label{fig:compare}
+\end{figure}
+
+\paragraph{Operational reading of the results.} For a reservoir operator the value of a forecast lies in the error that matters at the decision point. The baseline LSTM captured the timing of the rising limb but plateaued below the observed 2022 peak, which in practice would translate into late flood pre-release and under-estimated wet-season inflow. The hybrid model removed this truncation and raised the test NSE from 0.825 to 0.942, and its mean NSE of $0.897\pm0.025$ over eight walk-forward folds shows that the improvement is not an artefact of one favourable period. The hybrid model also outperformed the ARIMA and Random Forest benchmarks, which is relevant because those are the kinds of models a utility could realistically deploy without deep-learning expertise. We interpret these results as higher forecasting confidence and better-informed operational planning. They are forecast-skill results: no generation, spill or release outcome was simulated in this study.
+
+\subsection{Sensitivity Analysis and Model Robustness}
+To evaluate the robustness of the hybrid framework, a sensitivity analysis was performed on the physics-weighting hyperparameter $\lambda$. A physics weight of $\lambda=0.01$ provides the optimal regularisation: the physical constraints act as a ``corrective guide'' rather than a ``restrictive cage'', allowing the LSTM to learn from the data while being bounded by the routing constraint of the advection--diffusion equation.
+
+Figure~\ref{fig:sens} shows how the testing NSE varies with the physics weight. As $\lambda$ increases from 0 (baseline LSTM) to 0.01, the testing NSE improves from 0.825 to 0.942. This suggests that physics is not only a constraint but a source of informational gain, particularly in resolving peak flows. However, values of $\lambda>0.1$ led to a decrease in NSE, indicating that excessive weighting of the simplified one-dimensional equation can suppress the model's ability to capture local data-driven features. $U$ and $D$ were constrained to $[0.3,5.0]$~m\,s$^{-1}$ and $[100,10\,000]$~m$^{2}$\,s$^{-1}$ throughout.
+
+\begin{figure}[h]\centering
+\includegraphics[width=.8\linewidth]{fig8.png}
+\caption{Sensitivity of model performance to the physics weight $\lambda$. Testing NSE (2022) for $\lambda\in\{0,0.005,0.01,0.05,0.1\}$; the circle marks the optimum, $\lambda=0.01$.}\label{fig:sens}
+\end{figure}
+
+\section{Discussion}
+\subsection{Role of physics-informed learning in improving forecasting reliability for hydropower}
+Inflow to a hydropower reservoir is the outcome of rainfall, basin storage, upstream operations and channel routing. An LSTM learns the statistical part of this chain from a short record of 48 training months, and with so few high-flow events it is pulled towards the mean, which explains the peak truncation seen in Figure~\ref{fig:lstm}. The advection--diffusion term does not add information about rainfall, but it penalises predictions that depart from smooth downstream routing behaviour, and the initial and outlet conditions anchor the solution to observations. In this sense the constraint acts as a regulariser that limits implausible predictions in the wet-season tail, where data are scarcest. The sensitivity analysis supports this reading: the benefit appears at an intermediate weight ($\lambda=0.01$) and declines when the physics term is over-weighted, so the constraint should guide the data-driven model and not dominate it.
+
+\subsection{Contribution of hybrid forecasting to reservoir operation}
+Reservoir operation at the JNHPP is a sequence of decisions made under uncertainty: how much to hold for dry-season firm energy, when to pre-release ahead of the flood season, and how to schedule releases for downstream flow requirements. Each depends on an inflow forecast. The hybrid model provides a monthly inflow estimate with the biggest gains in the high-flow season. Evidence from other systems suggests that the benefit of such forecasts depends on their skill and on the reservoir's characteristics \cite{n4}, and that forecast-informed planning can reduce spill and improve the use of water for power \cite{n5}. The present study establishes the skill side of that chain for the Rufiji; quantifying the operational value requires coupling the forecast to a reservoir model of the JNHPP, which is outside the scope of this paper.
+
+In hydropower systems, inflow forecasting represents the first stage of the operational decision chain. Reservoir release optimisation, generation scheduling, storage management and spill mitigation all depend on expectations of future inflow conditions. Although the present study does not explicitly simulate power generation or optimise reservoir releases, improvements in forecasting accuracy have the potential to reduce operational uncertainty and improve the quality of information available to decision makers. Consequently, the proposed hybrid PINN-LSTM framework should be viewed as an enabling component within a broader hydropower decision-support system rather than as a standalone optimisation tool.
+
+\subsection{Importance of accurate peak-flow prediction}
+Peak inflows determine spill risk, the need for flood pre-release and, for a large reservoir, the speed at which storage fills. Under-predicting the peak, as the baseline LSTM did, biases planning towards too little pre-release. The hybrid model's resolution of the peak truncation is therefore its most relevant property for dam operation, more so than the average improvement in NSE.
+
+\subsection{Implications for energy planning and renewable energy resilience}
+Hydropower provides firm and flexible capacity in power systems with growing variable renewables, so inflow uncertainty is transmitted to the grid, a feedback that has been shown to matter for the value of forecasts \cite{n5}. Climate studies for the region report substantial uncertainty in future hydropower potential \cite{n2}, and in southern East Africa climate variability already affects infrastructure performance \cite{n3}. A forecasting component that is more reliable in the wet-season tail reduces one source of this uncertainty and supports more confident medium-term generation planning. Nexus approaches likewise treat integrated planning of water and energy resources as a requirement for managing their interdependence \cite{p6}. The magnitude of that benefit for the Tanzanian grid cannot be inferred from these results.
+
+\subsection{Implications for Hydropower Reservoir Management and Energy Planning}
+The findings demonstrate that physics-informed forecasting can contribute to hydropower decision-making beyond conventional hydrological applications. Improved seasonal streamflow forecasts provide reservoir managers and energy planners with more reliable information for anticipating wet-season inflows, preparing flood-control strategies, and planning generation schedules. In hydropower-dependent electricity systems such as Tanzania's, forecasting improvements may reduce operational uncertainty and strengthen the resilience of energy planning processes under increasing hydroclimatic variability.
+
+For TANESCO and hydropower decision makers, the hybrid forecast can be added to the information used for seasonal generation schedules and for the plant's operating rules. We recommend running it in parallel with existing forecasts for at least one full hydrological year before operational use, and reporting forecast error alongside each forecast. For reservoir operators, the forecast is best used for pre-flood release planning and wet-season storage management, where the gain over a data-driven baseline is largest; because releases are an input to the model, any change in operating rules should be followed by a model update. For energy planners, monthly inflow forecasts with quantified skill can serve as inputs to generation-expansion and dispatch models, with the caveat that the skill was demonstrated on one gauge over a short record. For water resource regulators such as the Rufiji Basin Water Board, the framework gives a repeatable, physics-aware way to combine gauge, satellite and operational data; its value will grow with investment in upstream and downstream gauging stations and sub-monthly records, which would also allow a fully posed boundary-value formulation and an independent estimate of the advection and diffusion parameters.
+
+Although the present study does not quantify energy production benefits directly, the demonstrated improvement in forecasting skill suggests potential value for future reservoir optimisation and power-system modelling studies. Integrating the proposed forecasting framework with hydropower simulation and optimisation models represents an important next step toward operational deployment.
+
+\subsection{Limitations and future research}
+The study has limits that should shape how the results are used.
+
+An important characteristic of this study is its relatively small observational record consisting of 60 monthly observations. While such a dataset is modest for deep learning applications, it reflects the practical realities of many hydropower systems in data-constrained regions of Sub-Saharan Africa. The use of a physics-informed framework was motivated partly by this challenge. By incorporating physically plausible routing behaviour through the advection--diffusion constraint, the model reduces reliance on purely data-driven learning and constrains the solution space toward physically consistent forecasts. The consistent improvement of the hybrid model across eight walk-forward validation folds suggests that integrating process knowledge can enhance learning efficiency and forecasting robustness when long observational records are unavailable.
+
+First, it uses monthly data from a single gauging station and a 60-month record, so the routing constraint is a soft regulariser, advection across the reach is effectively instantaneous at the monthly step, and the evidence for generalisation is limited to the 2022 test year and the walk-forward folds. Second, the study evaluates forecast skill only: it does not simulate reservoir storage, generation or spill, and so it does not quantify energy or economic benefit. Third, the model gives deterministic forecasts without prediction intervals, which operators will need. Fourth, climate non-stationarity (for example under CMIP6 scenarios) was not examined. Future work should couple the forecast to a reservoir and power-system model of the JNHPP, add probabilistic outputs and lead-time-dependent skill, use daily data from several gauges to constrain the advection and diffusion parameters, and test two-dimensional hydrodynamic constraints for floodplain storage in the lower Rufiji.
+
+\section{Conclusions}
+This study developed and evaluated a hybrid PINN-LSTM framework for seasonal streamflow forecasting at the site of the Julius Nyerere Hydropower Plant. Embedding a homogeneous advection--diffusion routing constraint in an LSTM improved the test NSE from 0.825 to 0.942, an 11.7\% increase over the standalone LSTM and a 25.2\% improvement over the pure PINN, and the hybrid model also outperformed ARIMA and Random Forest. A mean NSE of 0.897 over eight walk-forward folds indicates that the improvement is consistent. The constraint resolved the systematic under-prediction of peak inflows, the failure mode that matters most for flood-season release planning and spill risk at a large reservoir. More reliable wet-season inflow forecasts reduce one source of hydroclimatic uncertainty in hydropower-dependent power systems and support more confident renewable energy planning and climate adaptation, although this is an expected benefit and not one measured here. The proposed framework contributes to the integration of physics-informed artificial intelligence within hydropower management systems. By improving seasonal streamflow forecasting reliability at the Julius Nyerere Hydropower Plant, the framework provides a foundation for future reservoir optimisation, generation planning and climate-resilient energy management applications. The evidence rests on monthly data from one gauge over 60 months, the routing term is a soft regulariser and not a water balance, and generation and economic benefits were not quantified.
+
+\section*{CRediT authorship contribution statement}
+\textbf{Flydon Chija:} Conceptualization, Methodology, Analysis and Writing -- original draft. \textbf{Philbert Mushumbusi:} Conceptualization, Resources, and Writing -- review \& editing. \textbf{Offoro Kimambo:} Data Acquisition, Resources, and Writing -- review \& editing. \textbf{Verdiana Masanja:} Conceptualization, Resources, and Writing -- review \& editing.
+
+\section*{Funding}
+This research did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
+
+\section*{Declaration of competing interest}
+The authors have no competing interests to declare.
+
+\section*{Acknowledgements}
+The authors acknowledge the support and contributions of colleagues and institutions that assisted in the development of this study. We also thank the data providers and researchers whose work laid the foundation for this study.
+
+\bibliographystyle{cas-model2-names}
+
+\begin{thebibliography}{99}\footnotesize
+\bibitem{r1} Okeke Gerald Ndubuisi, Cynthia Amaka Obiorah, Theophilus Aku Ugah, Cletus Onyemhese Agbakhamen, Sony Emeka Ali, and Omatseyione Nesiama. Integrated water resource management in a changing climate: Assessing adaptive strategies, technologies, and policies for resilient water system. International Journal of Innovative Scientific and Engineering Technologies Research, 13(2), 2025. doi:10.5281/zenodo.15769652.
+\bibitem{r2} Sabah Parvaze, Rohitashw Kumar, Junaid Nazir Khan, and Saqib Parvaze. Climate change, drought, and water resources. In Integrated Drought Management, Volume 1, pages 541–568. CRC Press, 2023.
+\bibitem{r3} Pedro Lombe, Elsa Carvalho, and Paulo Rosa-Santos. Drought dynamics in sub-saharan africa: Impacts and adaptation strategies. Sustainability, 16(22):9902, 2024. doi:10.3390/su16229902.
+\bibitem{r4} Liang Ma, Chunguang He, Hongfeng Bian, and Lianxi Sheng. Mike she modeling of ecohydrological processes: Merits, applications, and challenges. Ecological Engineering, 96:137–149, 2016. doi:10.1016/j.ecoleng.2016.01.008.
+\bibitem{r5} Lei Wu, Xia Liu, Junlai Chen, Yang Yu, and Xiaoyi Ma. Overcoming equifinality: Time-varying analysis of sensitivity and identifiability of swat runoff and sediment parameters in an arid and semiarid watershed. Environmental Science and Pollution Research, 29(21):31631–31645, 2022. doi:10.1007/s11356-022-18573-9.
+\bibitem{r7} Benjamin Lindemann, Timo Müller, Hannes Vietz, Nasser Jazdi, and Michael Weyrich. A survey on long short-term memory networks for time series prediction. Procedia Cirp, 99:650–655, 2021. doi:10.1016/j.procir.2021.03.088.
+\bibitem{r8} Thomas Lees, Marcus Buechel, Bailey Anderson, Louise Slater, Steven Reece, Gemma Coxon, and Simon J Dadson. Benchmarking data- driven rainfall-runoff models in great britain: A comparison of lstm-based models with four lumped conceptual models. Hydrology and Earth System Sciences, 25(10):5517–5534, 2021. doi:10.5194/hess-25-5517-2021.
+\bibitem{r9} Yuhao Zhou, Jing Pan, and Guangcheng Shao. A comparative study of a two-dimensional slope hydrodynamic model (tdshm), long short-term memory (lstm), and convolutional neural network (cnn) models for runoff prediction. Water, 17(9):1380, 2025. doi:10.3390/w17091380.
+\bibitem{r10} Mohamed M Fathi, Md Abdullah Al Mehedi, Virginia Smith, Anjali M Fernandes, Michael T Hren, and Dennis O Terry Jr. Evaluation of lstm vs. conceptual models for hourly rainfall runoff simulations with varied training period lengths. Scientific Reports, 15, 2025. doi:10.1038/s41598-025-96577-4.
+\bibitem{r12} Jerome G Gacu, Cris Edward F Monjardin, Ronald Gabriel T Mangulabnan, and Jerime Chris F Mendez. Application of artificial intelligence in hydrological modeling for streamflow prediction in ungauged watersheds: A review. Water, 17(18):2722, 2025. doi:10.3390/w17182722.
+\bibitem{r13} Offoro N Kimambo, Winfred Mbungu, Goodluck D Massawe, Amina A Hamad, and Elly J Ligate. Rapid environmental flow assessment for sustainable water resource management in tanzania’s lower rufiji river basin: A scoping review. Heliyon, 9(11), 2023.
+\bibitem{r14} Emma Athanasio Minja. Imagining hydropower: Transnational narratives and realities of the Stiegler's Gorge project in Tanzania, 1960s--1980s. Zamani: A Journal of African Historical Studies, 1(1):52--82, 2024. doi:10.56279/ZJAHS1114.
+\bibitem{r15} Joel Nobert. Assessment of water management and development scenarios in the great ruaha catchment, rufiji basin. Journal of the Geographical Association of Tanzania, 40(1), 2020.
+\bibitem{r16} Rajabu Hamisi, Augustina Clara Alexander, Olivier Hamerlynck, Stephanie Duvail, Ryan T Bailey, Kjell Havnevik, and Roger Thunvik. Future impacts of hydropower dams, land use and climate change scenarios on the surface and groundwater in the rufiji river basin, tanzania. Land Use and Climate Change Scenarios on the Surface and Groundwater in the Rufiji River Basin, Tanzania (May 09, 2025), 2025.
+\bibitem{r17} Johnmark Nyame Acheampong, Benjamin Ewuley Yankey, and Benedict Addae-Mensah. Scenario-based analysis of upstream land use land cover changes (lulc) in the densu river basin (drb) on catchment hydrology including the weija reservoir, ghana. International Journal of River Basin Management, pages 1–22, 2025.
+\bibitem{r18} Bin Huang and Jianhui Wang. Applications of physics-informed neural networks in power systems---a review. IEEE Transactions on Power Systems, 38(1):572--588, 2023.
+\bibitem{r19} L. Jia, N. Yen, and Y. Pei. A physics-coupled deep learning framework for hydrodynamic diffusion modeling in watershed systems: Integrating spatiotemporal networks and environmental constraints. IEEE Access, 13:34985--35003, 2025. doi:10.1109/ACCESS.2025.3542173.
+\bibitem{r21} Mariam Melikizedek Nguvava. Understanding the characteristics of droughts over eastern Africa in past and future climates. PhD thesis, University of Cape Town, 2020.
+\bibitem{r22} Dwayne Fernandes. Evaluation of future meteorological and hydrological drought in the Rufiji basin. MSc dissertation, University of Cape Town, 2025.
+\bibitem{r25} Cybèle Cholet, Jean-Baptiste Charlier, Roger Moussa, Marc Steinmann, and Sophie Denimal. Assessing lateral flows and solute transport during floods in a conduit-flow-dominated karst system using the inverse problem for the advection–diffusion equation. Hydrology and Earth System Sciences, 21(7):3635–3653, 2017.
+\bibitem{r26} Marcos Batista Figueredo, Mario de Jesus Ferreira, Roberto Luiz Souza Monteiro, Alexandre do Nascimento Silva, Thiago Barros Murari, et al. Hybrid pinn-lstm model for river temperature prediction: A physics-informed deep learning approach. Journal of Computer and Communications, 13(6):115–134, 2025.
+\bibitem{r27} Facundo Sapienza, Jordi Bolibar, Frank Schäfer, Brian Groenke, Avik Pal, Victor Boussange, Patrick Heimbach, Giles Hooker, Fernando Pérez, Per-Olof Persson, et al. Differentiable programming for differential equations: A review. arXiv preprint arXiv:2406.09699, 2024.
+\bibitem{r29} Benedict Odhiambo. A Time Series Model For Forecasting Lake Expansion: Case Study Of Lake Baringo. PhD thesis, KCA University, 2023.
+\bibitem{r30} Lieke A. Melsen, Arnald Puy, Paul J. J. F. Torfs, and Andrea Saltelli. The rise of the Nash--Sutcliffe efficiency in hydrology. Hydrological Sciences Journal, 70:1248--1259, 2025. doi:10.1080/02626667.2025.2475105.
+
+\bibitem{n1} International Energy Agency. Climate Impacts on African Hydropower. IEA, Paris, 2020.
+\bibitem{n2} Giacomo Falchetta, David Gernaat, Julian Hunt, and Sebastian Sterl. Hydropower dependency and climate change in sub-Saharan Africa: A nexus framework and evidence-based review. Journal of Cleaner Production, 2019.
+\bibitem{n3} Christian Siderius, Seshagiri R Kolusu, Martin C Todd, Ajay Bhave, Andrew J Dougill, Chris J C Reason, et al. Climate variability affects water-energy-food infrastructure performance in East Africa. One Earth, 4(3):397--410, 2021. doi:10.1016/j.oneear.2021.02.009.
+\bibitem{n4} Donghoon Lee, Jia Yi Ng, Stefano Galelli, and Paul Block. Unfolding the relationship between seasonal forecast skill and value in hydropower production: A global analysis. Hydrology and Earth System Sciences, 26:2431--2448, 2022. doi:10.5194/hess-26-2431-2022.
+\bibitem{n5} Lucas Ford, Anderson de Queiroz, Joseph DeCarolis, and A Sankarasubramanian. Co-optimization of reservoir and power systems (COREGS) for seasonal planning and operation. Energy Reports, 8:8061--8078, 2022. doi:10.1016/j.egyr.2022.06.017.
+\bibitem{n6} Angela Neagoe, Eliza-Isabela Tic\u{a}, Liana-Ioana Vu\c{t}\u{a}, Otilia Nedelcu, Gabriela-Elena Dumitran, and Bogdan Popa. Hybrid LSTM-ARIMA model for improving multi-step inflow forecasting in a reservoir. Water, 17(21):3051, 2025. doi:10.3390/w17213051.
+\bibitem{n7} Bin Yu, Yanan Chen, and Yi Zheng. PLSTM-Reg v1.0: a regional physics-encoded LSTM model for simulating reservoir operations without site-specific training. Geoscientific Model Development, 19(21):10699, 2026. doi:10.5194/gmd-19-10699-2026.
+\bibitem{p1} Maziar Raissi, Paris Perdikaris, and George E. Karniadakis. Physics-informed neural networks: A deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations. Journal of Computational Physics, 378:686--707, 2019. doi:10.1016/j.jcp.2018.10.045.
+\bibitem{p2} Anuj Karpatne, William Watkins, Jordan Read, and Vipin Kumar. Physics-guided neural networks (PGNN): An application in lake temperature modeling. arXiv:1710.11431, 2017.
+\bibitem{p3} Jordan S. Read, Xiaowei Jia, Jared Willard, Alison P. Appling, Jacob A. Zwart, Samantha K. Oliver, Anuj Karpatne, Gretchen J. A. Hansen, Paul C. Hanson, William Watkins, Michael Steinbach, and Vipin Kumar. Process-guided deep learning predictions of lake water temperature. Water Resources Research, 55(11):9173--9190, 2019. doi:10.1029/2019WR024922.
+\bibitem{p4} Frederik Kratzert, Daniel Klotz, Claire Brenner, Karsten Schulz, and Mathew Herrnegger. Rainfall--runoff modelling using long short-term memory (LSTM) networks. Hydrology and Earth System Sciences, 22:6005--6022, 2018. doi:10.5194/hess-22-6005-2018.
+\bibitem{p5} Frederik Kratzert, Daniel Klotz, Mathew Herrnegger, Alden K. Sampson, Sepp Hochreiter, and Grey S. Nearing. Toward improved predictions in ungauged basins: Exploiting the power of machine learning. Water Resources Research, 55(12):11344--11354, 2019. doi:10.1029/2019WR026065.
+\bibitem{p6} Paul T. Yillia. Water-Energy-Food nexus: framing the opportunities, challenges and synergies for implementing the SDGs. Österreichische Wasser- und Abfallwirtschaft, 68:86--98, 2016. doi:10.1007/s00506-016-0297-4.
+\end{thebibliography}
+\clearpage
+\end{document}
